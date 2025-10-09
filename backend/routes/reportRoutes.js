@@ -5,7 +5,7 @@ const router = express.Router();
 let reports = [
   {
     id: 1,
-    lecturer_id: 8, // Changed to match your user ID 8
+    lecturer_id: 8,
     course_name: 'Mathematics 101',
     class_name: 'MATH101-A',
     date_of_lecture: '2024-01-15',
@@ -16,12 +16,13 @@ let reports = [
     start_time: '10:00',
     end_time: '11:30',
     comments: 'Good student participation today',
+    attendance_rate: 77.8, // Added calculated field
     created_at: new Date(),
     updated_at: new Date()
   },
   {
     id: 2,
-    lecturer_id: 8, // Changed to match your user ID 8
+    lecturer_id: 8,
     course_name: 'Computer Science Fundamentals',
     class_name: 'CS101-B',
     date_of_lecture: '2024-01-16',
@@ -32,6 +33,7 @@ let reports = [
     start_time: '14:00',
     end_time: '15:30',
     comments: 'Covered linked lists and arrays',
+    attendance_rate: 78.9, // Added calculated field
     created_at: new Date(),
     updated_at: new Date()
   },
@@ -48,6 +50,7 @@ let reports = [
     start_time: '09:00',
     end_time: '10:30',
     comments: 'Basic physics principles',
+    attendance_rate: 83.3, // Added calculated field
     created_at: new Date(),
     updated_at: new Date()
   }
@@ -59,6 +62,11 @@ const allowAll = (req, res, next) => {
   next();
 };
 
+// Helper function to calculate attendance rate
+const calculateAttendanceRate = (actual, total) => {
+  return total > 0 ? parseFloat(((actual / total) * 100).toFixed(1)) : 0;
+};
+
 // GET all reports
 router.get('/', allowAll, (req, res) => {
   try {
@@ -66,7 +74,8 @@ router.get('/', allowAll, (req, res) => {
     res.json({
       success: true,
       message: 'Reports retrieved successfully',
-      data: reports
+      data: reports,
+      count: reports.length
     });
   } catch (error) {
     console.error('Error fetching reports:', error);
@@ -90,7 +99,8 @@ router.get('/lecturer/:lecturerId', allowAll, (req, res) => {
     res.json({
       success: true,
       message: 'Reports retrieved successfully',
-      data: lecturerReports
+      data: lecturerReports,
+      count: lecturerReports.length
     });
   } catch (error) {
     console.error('Error fetching lecturer reports:', error);
@@ -134,7 +144,7 @@ router.get('/:id', allowAll, (req, res) => {
 router.put('/:id', allowAll, (req, res) => {
   try {
     const reportId = parseInt(req.params.id);
-    console.log('✏️ Updating report:', reportId);
+    console.log('✏️ Updating report:', reportId, 'with data:', req.body);
     
     const reportIndex = reports.findIndex(r => r.id === reportId);
     
@@ -145,9 +155,19 @@ router.put('/:id', allowAll, (req, res) => {
       });
     }
     
+    // Calculate attendance rate if student numbers are provided
+    let attendance_rate = reports[reportIndex].attendance_rate;
+    if (req.body.actual_students_present !== undefined && req.body.total_registered_students !== undefined) {
+      attendance_rate = calculateAttendanceRate(
+        req.body.actual_students_present,
+        req.body.total_registered_students
+      );
+    }
+    
     const updatedReport = {
       ...reports[reportIndex],
       ...req.body,
+      attendance_rate,
       updated_at: new Date()
     };
     
@@ -187,19 +207,33 @@ router.post('/', allowAll, (req, res) => {
     
     console.log('📝 Creating new report:', { course_name, class_name });
     
+    // Validate required fields
+    if (!course_name || !class_name || !date_of_lecture || !topic_taught) {
+      return res.status(400).json({
+        success: false,
+        message: 'Missing required fields: course_name, class_name, date_of_lecture, and topic_taught are required'
+      });
+    }
+    
+    const attendance_rate = calculateAttendanceRate(
+      parseInt(actual_students_present) || 0,
+      parseInt(total_registered_students) || 1
+    );
+    
     const newReport = {
-      id: reports.length + 1,
+      id: reports.length > 0 ? Math.max(...reports.map(r => r.id)) + 1 : 1,
       lecturer_id: 8, // Default to your user ID
       course_name,
       class_name,
       date_of_lecture,
       topic_taught,
-      actual_students_present: parseInt(actual_students_present),
-      total_registered_students: parseInt(total_registered_students),
+      actual_students_present: parseInt(actual_students_present) || 0,
+      total_registered_students: parseInt(total_registered_students) || 0,
       lecturer_name: lecturer_name || 'babe',
       start_time: start_time || '',
       end_time: end_time || '',
       comments: comments || '',
+      attendance_rate,
       created_at: new Date(),
       updated_at: new Date()
     };
@@ -237,13 +271,15 @@ router.delete('/:id', allowAll, (req, res) => {
       });
     }
     
+    const deletedReport = reports[reportIndex];
     reports.splice(reportIndex, 1);
     
     console.log('✅ Report deleted successfully:', reportId);
     
     res.json({
       success: true,
-      message: 'Report deleted successfully'
+      message: 'Report deleted successfully',
+      data: deletedReport
     });
   } catch (error) {
     console.error('Error deleting report:', error);
@@ -260,7 +296,15 @@ router.get('/health/check', (req, res) => {
     success: true,
     message: 'Reports API is working',
     timestamp: new Date().toISOString(),
-    totalReports: reports.length
+    totalReports: reports.length,
+    endpoints: [
+      'GET /api/reports',
+      'GET /api/reports/lecturer/:id',
+      'GET /api/reports/:id',
+      'POST /api/reports',
+      'PUT /api/reports/:id',
+      'DELETE /api/reports/:id'
+    ]
   });
 });
 

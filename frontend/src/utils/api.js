@@ -11,7 +11,7 @@ const api = axios.create({
   timeout: 10000, // 10 second timeout
 });
 
-// ✅ ADD THIS: Event helper functions for dashboard refresh
+// ✅ Event helper functions for dashboard refresh
 export const triggerDashboardRefresh = () => {
   console.log('🔄 Triggering dashboard refresh...');
   window.dispatchEvent(new CustomEvent('dashboardRefresh'));
@@ -64,78 +64,153 @@ api.interceptors.response.use(
       message: error.message
     });
 
-    // Detailed error handling (your existing code remains the same)
+    // Detailed error handling
     if (error.response) {
       const status = error.response.status;
       const data = error.response.data;
       
-      // ... rest of your existing error handling code
       if (status === 400) {
-        // ... your existing 400 handling
+        toast.error(data?.message || 'Bad request. Please check your input.');
       } else if (status === 401) {
-        // ... your existing 401 handling
+        toast.error('Session expired. Please log in again.');
+        localStorage.removeItem('token');
+        localStorage.removeItem('user');
+        window.dispatchEvent(new CustomEvent('authChange'));
       } else if (status === 403) {
-        // ... your existing 403 handling
+        toast.error('You do not have permission to perform this action.');
+      } else if (status === 404) {
+        console.log('API endpoint not found:', error.config?.url);
+        // Don't show toast for 404 to avoid spamming during development
+      } else if (status === 500) {
+        toast.error('Server error. Please try again later.');
       }
-      // ... etc (all your existing error handling remains)
+    } else if (error.code === 'ECONNABORTED') {
+      toast.error('Request timeout. Please try again.');
+    } else if (error.message === 'Network Error') {
+      toast.error('Network error. Please check your connection.');
     }
     
     return Promise.reject(error);
   }
 );
 
-// ✅ ADD THESE: Enhanced API functions with auto-refresh
+// ✅ FIXED: Enhanced API functions with auto-refresh - return response.data
 export const createReportWithRefresh = async (reportData) => {
   const response = await api.post('/reports', reportData);
   triggerDashboardRefresh();
-  return response;
+  return response.data; // ✅ Return data only, not full response
 };
 
 export const updateReportWithRefresh = async (id, reportData) => {
   const response = await api.put(`/reports/${id}`, reportData);
   triggerLectureUpdate();
-  return response;
+  return response.data; // ✅ Return data only, not full response
 };
 
 export const deleteReportWithRefresh = async (id) => {
   const response = await api.delete(`/reports/${id}`);
   triggerDashboardRefresh();
-  return response;
+  return response.data; // ✅ Return data only, not full response
 };
 
-// Your existing API functions remain unchanged
-export const registerUser = (userData) => {
+// ✅ FIXED: All API functions now return response.data for consistency
+export const registerUser = async (userData) => {
   console.log('👤 Register User Data:', userData);
-  return api.post('/auth/register', userData);
+  const response = await api.post('/auth/register', userData);
+  return response.data;
 };
 
-export const loginUser = (credentials) => {
+export const loginUser = async (credentials) => {
   console.log('🔐 Login Credentials:', { 
     username: credentials.username, 
     password: '***'
   });
-  return api.post('/auth/login', credentials);
+  const response = await api.post('/auth/login', credentials);
+  return response.data;
 };
 
-export const getProfile = () => api.get('/auth/profile');
-export const fetchReports = () => api.get('/reports');
-export const fetchLecturerReports = (lecturerId) => api.get(`/reports/lecturer/${lecturerId}`);
-export const fetchReportById = (id) => api.get(`/reports/${id}`);
-export const createReport = (reportData) => api.post('/reports', reportData);
-export const updateReport = (id, reportData) => api.put(`/reports/${id}`, reportData);
-export const deleteReport = (id) => api.delete(`/reports/${id}`);
-export const fetchClasses = () => api.get('/classes');
-export const fetchLecturerClasses = (lecturerId) => api.get(`/classes/lecturer/${lecturerId}`);
-export const fetchClassById = (id) => api.get(`/classes/${id}`);
-export const createClass = (classData) => api.post('/classes', classData);
-export const updateClass = (id, classData) => api.put(`/classes/${id}`, classData);
-export const deleteClass = (id) => api.delete(`/classes/${id}`);
-export const fetchUsers = () => api.get('/users');
-export const fetchUserById = (id) => api.get(`/users/${id}`);
-export const updateUser = (id, userData) => api.put(`/users/${id}`, userData);
+export const getProfile = async () => {
+  const response = await api.get('/auth/profile');
+  return response.data;
+};
 
-// Your existing dashboard function
-export const fetchDashboardData = (userId, role) => {
+export const fetchReports = async () => {
+  const response = await api.get('/reports');
+  return response.data;
+};
+
+export const fetchLecturerReports = async (lecturerId) => {
+  const response = await api.get(`/reports/lecturer/${lecturerId}`);
+  return response.data;
+};
+
+export const fetchReportById = async (id) => {
+  const response = await api.get(`/reports/${id}`);
+  return response.data;
+};
+
+export const createReport = async (reportData) => {
+  const response = await api.post('/reports', reportData);
+  return response.data;
+};
+
+export const updateReport = async (id, reportData) => {
+  const response = await api.put(`/reports/${id}`, reportData);
+  return response.data;
+};
+
+export const deleteReport = async (id) => {
+  const response = await api.delete(`/reports/${id}`);
+  return response.data;
+};
+
+export const fetchClasses = async () => {
+  const response = await api.get('/classes');
+  return response.data;
+};
+
+export const fetchLecturerClasses = async (lecturerId) => {
+  const response = await api.get(`/classes/lecturer/${lecturerId}`);
+  return response.data;
+};
+
+export const fetchClassById = async (id) => {
+  const response = await api.get(`/classes/${id}`);
+  return response.data;
+};
+
+export const createClass = async (classData) => {
+  const response = await api.post('/classes', classData);
+  return response.data;
+};
+
+export const updateClass = async (id, classData) => {
+  const response = await api.put(`/classes/${id}`, classData);
+  return response.data;
+};
+
+export const deleteClass = async (id) => {
+  const response = await api.delete(`/classes/${id}`);
+  return response.data;
+};
+
+export const fetchUsers = async () => {
+  const response = await api.get('/users');
+  return response.data;
+};
+
+export const fetchUserById = async (id) => {
+  const response = await api.get(`/users/${id}`);
+  return response.data;
+};
+
+export const updateUser = async (id, userData) => {
+  const response = await api.put(`/users/${id}`, userData);
+  return response.data;
+};
+
+// ✅ FIXED: Dashboard function to handle the new response structure
+export const fetchDashboardData = async (userId, role) => {
   console.log('📊 Fetching Dashboard Data:', { userId, role });
   
   const requests = [];
@@ -148,7 +223,24 @@ export const fetchDashboardData = (userId, role) => {
     requests.push(fetchClasses());
   }
   
-  return Promise.all(requests);
+  const results = await Promise.all(requests);
+  
+  // Extract data from responses
+  return {
+    reports: results[0]?.data || results[0] || [],
+    classes: results[1]?.data || results[1] || []
+  };
+};
+
+// ✅ ADDED: Health check function
+export const healthCheck = async () => {
+  try {
+    const response = await api.get('/reports/health/check');
+    return response.data;
+  } catch (error) {
+    console.log('Health check failed, server might be down');
+    throw error;
+  }
 };
 
 export default api;

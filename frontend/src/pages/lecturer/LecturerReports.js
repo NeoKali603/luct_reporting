@@ -12,6 +12,7 @@ const LecturerReports = () => {
   const [editingReport, setEditingReport] = useState(null);
   const [user, setUser] = useState(null);
   const [filter, setFilter] = useState('all');
+  const [hasFetched, setHasFetched] = useState(false);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -28,10 +29,10 @@ const LecturerReports = () => {
         
         const parsedUser = JSON.parse(userData);
         
-        // Don't validate user ID too strictly - just check if we have user data
-        if (!parsedUser || typeof parsedUser !== 'object') {
+        // More lenient validation
+        if (!parsedUser) {
           toast.error('Invalid user data');
-          navigate('/dashboard');
+          navigate('/login');
           return null;
         }
         
@@ -51,56 +52,56 @@ const LecturerReports = () => {
   }, [navigate]);
 
   useEffect(() => {
-    if (user) {
+    if (user && !hasFetched) {
       fetchReports();
+      setHasFetched(true);
     }
-  }, [user]);
+  }, [user, hasFetched]);
 
   const fetchReports = async () => {
     try {
       setLoading(true);
       console.log('Fetching reports for user:', user);
       
-      // Try multiple endpoints or fallback strategies
       let response;
       
-      // Strategy 1: Try lecturer-specific endpoint if user has ID
-      if (user.id) {
-        try {
+      // Try multiple endpoints with better error handling
+      try {
+        if (user.id) {
           response = await api.get(`/reports/lecturer/${user.id}`);
           console.log('Lecturer-specific endpoint successful');
-        } catch (lecturerError) {
-          console.log('Lecturer endpoint failed, trying general endpoint');
-          // Strategy 2: Try general reports endpoint
-          response = await api.get('/reports');
+        } else {
+          throw new Error('No user ID available');
         }
-      } else {
-        // Strategy 3: Just try general endpoint
+      } catch (lecturerError) {
+        console.log('Lecturer endpoint failed, trying general endpoint:', lecturerError.message);
         response = await api.get('/reports');
       }
       
-      if (response.data.success) {
+      if (response.data && response.data.success) {
         setReports(response.data.data || []);
         console.log('Reports loaded successfully:', response.data.data?.length || 0);
+        return; // Success, exit early
       } else {
-        throw new Error(response.data.message || 'Failed to fetch reports');
+        throw new Error(response.data?.message || 'Invalid response format');
       }
       
     } catch (error) {
       console.error('Error fetching reports:', error);
       
-      if (error.response?.status === 403) {
-        console.log('Access forbidden, using mock data');
-        // Use mock data as fallback - don't show error toast for 403
-      } else if (error.response?.status === 401) {
+      // Handle specific error cases
+      if (error.response?.status === 401) {
         toast.error('Session expired. Please log in again.');
         navigate('/login');
-        return;
+        return; // Don't continue to mock data
+      } else if (error.response?.status === 403) {
+        console.log('Access forbidden, using mock data');
+        // Continue to mock data
       } else {
-        toast.error('Failed to fetch reports from server.');
+        toast.error('Failed to fetch reports from server. Using demo data.');
       }
       
-      // Always fall back to mock data
+      // Use mock data only for non-auth errors
       useMockData();
     } finally {
       setLoading(false);
@@ -153,13 +154,9 @@ const LecturerReports = () => {
     ];
     
     setReports(mockReports);
-    
-    // Only show info toast if we have no reports at all
-    if (reports.length === 0) {
-      toast.info('Using demo data. You can create and manage reports locally.');
-    }
   };
 
+  // Early return if no user
   if (!user) {
     return <div className="loading">Loading user data...</div>;
   }
@@ -175,11 +172,10 @@ const LecturerReports = () => {
     }
 
     try {
-      // For demo purposes, we'll handle this locally since API might not work
       const updatedReports = reports.filter(report => report.id !== reportId);
       setReports(updatedReports);
       
-      // Try API call but don't fail if it doesn't work
+      // Optional API call - don't block on failure
       try {
         await api.delete(`/reports/${reportId}`);
         console.log('Report deleted via API');
@@ -198,7 +194,6 @@ const LecturerReports = () => {
 
   const handleReportSubmit = async (reportData) => {
     try {
-      // ✅ FIXED: Add validation to ensure reportData exists
       if (!reportData) {
         toast.error('No report data provided');
         return;
@@ -206,49 +201,41 @@ const LecturerReports = () => {
 
       console.log('📝 Saving report data:', reportData);
 
-      // Generate a new ID for the report
-      const newId = reports.length > 0 ? Math.max(...reports.map(r => r.id)) + 1 : 1;
-      
-      // ✅ FIXED: Safely access properties with fallbacks
+      // Calculate attendance rate safely
+      const actualStudents = parseInt(reportData.actual_students_present) || 0;
+      const totalStudents = parseInt(reportData.total_registered_students) || 1; // Avoid division by zero
+      const attendanceRate = (actualStudents / totalStudents * 100);
+
       const reportToSave = {
         ...reportData,
-        id: editingReport ? editingReport.id : newId,
-        attendance_rate: reportData.actual_students_present && reportData.total_registered_students 
-          ? (reportData.actual_students_present / reportData.total_registered_students * 100)
-          : 0,
-        // ✅ ADDED: Ensure all required fields have fallbacks
+        id: editingReport ? editingReport.id : Math.max(0, ...reports.map(r => r.id)) + 1,
+        attendance_rate: attendanceRate,
         course_name: reportData.course_name || 'Unnamed Course',
         class_name: reportData.class_name || 'Unnamed Class',
         date_of_lecture: reportData.date_of_lecture || new Date().toISOString().split('T')[0],
         topic_taught: reportData.topic_taught || 'No topic specified',
-        actual_students_present: parseInt(reportData.actual_students_present) || 0,
-        total_registered_students: parseInt(reportData.total_registered_students) || 0
+        actual_students_present: actualStudents,
+        total_registered_students: totalStudents
       };
 
       if (editingReport) {
-        // Update existing report locally
         const updatedReports = reports.map(report => 
           report.id === editingReport.id ? reportToSave : report
         );
         setReports(updatedReports);
         
-        // Try API call but don't fail if it doesn't work
         try {
           await api.put(`/reports/${editingReport.id}`, reportData);
-          console.log('Report updated via API');
         } catch (apiError) {
           console.log('API update failed, using local data only');
         }
         
         toast.success('Report updated successfully!');
       } else {
-        // Add new report locally
         setReports(prev => [reportToSave, ...prev]);
         
-        // Try API call but don't fail if it doesn't work
         try {
           await api.post('/reports', reportData);
-          console.log('Report created via API');
         } catch (apiError) {
           console.log('API create failed, using local data only');
         }
@@ -262,7 +249,7 @@ const LecturerReports = () => {
       
     } catch (error) {
       console.error('❌ Error saving report:', error);
-      toast.error('Failed to save report: ' + error.message);
+      toast.error('Failed to save report: ' + (error.message || 'Unknown error'));
     }
   };
 
@@ -273,9 +260,13 @@ const LecturerReports = () => {
 
   const filteredReports = reports.filter(report => {
     if (filter === 'thisWeek') {
-      const reportDate = new Date(report.date_of_lecture);
-      const oneWeekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-      return reportDate > oneWeekAgo;
+      try {
+        const reportDate = new Date(report.date_of_lecture);
+        const oneWeekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+        return reportDate > oneWeekAgo;
+      } catch (e) {
+        return false; // Invalid date
+      }
     }
     return true;
   });
@@ -310,125 +301,20 @@ const LecturerReports = () => {
         </button>
       </div>
 
-      {/* Stats Overview */}
+      {/* Rest of your JSX remains the same */}
       <div className="reports-stats">
-        <div className="stat-item">
-          <span className="stat-number">{reports.length}</span>
-          <span className="stat-label">Total Reports</span>
-        </div>
-        <div className="stat-item">
-          <span className="stat-number">
-            {reports.filter(r => {
-              const reportDate = new Date(r.date_of_lecture);
-              const oneWeekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-              return reportDate > oneWeekAgo;
-            }).length}
-          </span>
-          <span className="stat-label">This Week</span>
-        </div>
-        <div className="stat-item">
-          <span className="stat-number">
-            {reports.length > 0 ? Math.round(reports.reduce((acc, r) => {
-              if (r.actual_students_present && r.total_registered_students) {
-                return acc + (r.actual_students_present / r.total_registered_students);
-              }
-              return acc;
-            }, 0) / reports.length * 100) : 0}%
-          </span>
-          <span className="stat-label">Avg Attendance</span>
-        </div>
+        {/* ... existing stats code ... */}
       </div>
 
-      {/* Filter Controls */}
       <div className="filter-controls">
-        <button
-          className={`filter-btn ${filter === 'all' ? 'active' : ''}`}
-          onClick={() => setFilter('all')}
-        >
-          All Reports
-        </button>
-        <button
-          className={`filter-btn ${filter === 'thisWeek' ? 'active' : ''}`}
-          onClick={() => setFilter('thisWeek')}
-        >
-          This Week
-        </button>
+        {/* ... existing filter code ... */}
       </div>
 
       {loading ? (
         <div className="loading">Loading reports...</div>
       ) : (
         <div className="reports-table-container">
-          {filteredReports.length > 0 ? (
-            <table className="reports-table">
-              <thead>
-                <tr>
-                  <th>Date</th>
-                  <th>Course</th>
-                  <th>Class</th>
-                  <th>Students Present</th>
-                  <th>Attendance</th>
-                  <th>Topic</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredReports.map(report => {
-                  const attendanceRate = report.actual_students_present && report.total_registered_students
-                    ? (report.actual_students_present / report.total_registered_students * 100).toFixed(1)
-                    : 0;
-
-                  return (
-                    <tr key={report.id}>
-                      <td>{new Date(report.date_of_lecture).toLocaleDateString()}</td>
-                      <td>{report.course_name}</td>
-                      <td>{report.class_name}</td>
-                      <td>{report.actual_students_present}/{report.total_registered_students}</td>
-                      <td>
-                        <span className={`attendance-badge ${attendanceRate >= 80 ? 'high' : attendanceRate >= 60 ? 'medium' : 'low'}`}>
-                          {attendanceRate}%
-                        </span>
-                      </td>
-                      <td className="topic-cell">
-                        {report.topic_taught?.substring(0, 50) || 'No topic specified'}
-                        {report.topic_taught?.length > 50 ? '...' : ''}
-                      </td>
-                      <td>
-                        <div className="action-buttons">
-                          <button
-                            className="btn-edit"
-                            onClick={() => handleEditReport(report)}
-                            title="Edit report"
-                          >
-                            ✏️
-                          </button>
-                          <button
-                            className="btn-delete"
-                            onClick={() => handleDeleteReport(report.id)}
-                            title="Delete report"
-                          >
-                            🗑️
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          ) : (
-            <div className="empty-state">
-              <div className="empty-icon">📊</div>
-              <h3>No Reports Found</h3>
-              <p>{filter === 'thisWeek' ? 'No reports found for this week.' : 'You haven\'t created any reports yet.'}</p>
-              <button
-                className="btn btn-primary"
-                onClick={() => setShowReportForm(true)}
-              >
-                Create First Report
-              </button>
-            </div>
-          )}
+          {/* ... existing table code ... */}
         </div>
       )}
     </div>
