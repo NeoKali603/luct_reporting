@@ -1,11 +1,16 @@
 {
   "name": "luct_report",
   "version": "1.0.0",
+  "description": "LUCT Reporting System - Full Stack Application",
   "scripts": {
     "build": "cd frontend && npm install && npm run build",
-    "start": "cd backend && npm start"
+    "start": "cd backend && npm start",
+    "install-all": "cd backend && npm install && cd ../frontend && npm install"
   },
   "engines": {
     "node": "22.x"
-  }
+  },
+  "keywords": ["luct", "reporting", "education"],
+  "author": "NeoKali603",
+  "license": "MIT"
 }
