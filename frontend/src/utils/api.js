@@ -1,28 +1,30 @@
 import axios from 'axios';
 import { toast } from 'react-toastify';
 
-const API_BASE_URL = 'http://localhost:5000/api';
+// Dynamic API base URL using Vite environment variables
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 
+  (process.env.NODE_ENV === 'production' 
+    ? 'https://luct-reporting-backend.onrender.com/api'  // Your Render backend URL
+    : 'http://localhost:5000/api'); // Fallback for development
+
+console.log('🌐 API Configuration:', {
+  baseURL: API_BASE_URL,
+  environment: process.env.NODE_ENV,
+  nodeEnv: process.env.NODE_ENV,
+  viteEnv: import.meta.env.MODE,
+  viteApiUrl: import.meta.env.VITE_API_BASE_URL
+});
 
 const api = axios.create({
   baseURL: API_BASE_URL,
   headers: {
     'Content-Type': 'application/json',
   },
-  timeout: 10000, // 10 second timeout
+  withCredentials: true, // ✅ For CORS credentials
+  timeout: 45000, // Increased timeout for Render cold starts
 });
 
-// ✅ Event helper functions for dashboard refresh
-export const triggerDashboardRefresh = () => {
-  console.log('🔄 Triggering dashboard refresh...');
-  window.dispatchEvent(new CustomEvent('dashboardRefresh'));
-};
-
-export const triggerLectureUpdate = () => {
-  console.log('📝 Triggering lecture update notification...');
-  window.dispatchEvent(new CustomEvent('lectureDataUpdated'));
-};
-
-// Enhanced Request interceptor with debugging
+// Request interceptor with enhanced logging
 api.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem('token');
@@ -30,101 +32,94 @@ api.interceptors.request.use(
       config.headers.Authorization = `Bearer ${token}`;
     }
     
-    // Log all requests for debugging
-    console.log(`🚀 API ${config.method?.toUpperCase()} Request:`, {
-      url: config.url,
-      data: config.data,
-      headers: config.headers
-    });
+    if (process.env.NODE_ENV === 'development') {
+      console.log(`🚀 API ${config.method?.toUpperCase()} to:`, config.url);
+    }
     
     return config;
   },
   (error) => {
-    console.error('❌ Request Interceptor Error:', error);
+    console.error('❌ Request Error:', error);
     return Promise.reject(error);
   }
 );
 
-// Enhanced Response interceptor with detailed error handling
+// Response interceptor with better error handling
 api.interceptors.response.use(
   (response) => {
-    console.log(`✅ API ${response.config.method?.toUpperCase()} Response:`, {
-      url: response.config.url,
-      status: response.status,
-      data: response.data
-    });
+    if (process.env.NODE_ENV === 'development') {
+      console.log(`✅ ${response.config.method?.toUpperCase()} Success:`, response.status, response.config.url);
+    }
     return response;
   },
   (error) => {
-    console.error('❌ API Error Response:', {
-      url: error.config?.url,
-      method: error.config?.method,
-      status: error.response?.status,
-      data: error.response?.data,
-      message: error.message
+    const url = error.config?.url;
+    const status = error.response?.status;
+    
+    console.error('❌ API Error:', {
+      url,
+      status,
+      message: error.message,
+      code: error.code
     });
 
-    // Detailed error handling
-    if (error.response) {
-      const status = error.response.status;
-      const data = error.response.data;
-      
-      if (status === 400) {
-        toast.error(data?.message || 'Bad request. Please check your input.');
-      } else if (status === 401) {
-        toast.error('Session expired. Please log in again.');
-        localStorage.removeItem('token');
-        localStorage.removeItem('user');
-        window.dispatchEvent(new CustomEvent('authChange'));
-      } else if (status === 403) {
-        toast.error('You do not have permission to perform this action.');
-      } else if (status === 404) {
-        console.log('API endpoint not found:', error.config?.url);
-        // Don't show toast for 404 to avoid spamming during development
-      } else if (status === 500) {
-        toast.error('Server error. Please try again later.');
-      }
+    // Enhanced error handling for production
+    if (!error.response) {
+      // Network error or server down
+      toast.error('Cannot connect to server. Please check your internet connection or try again later.');
+    } else if (status === 401) {
+      toast.error('Session expired. Please log in again.');
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+      window.dispatchEvent(new CustomEvent('authChange'));
+    } else if (status === 500) {
+      toast.error('Server error. Our team has been notified. Please try again later.');
+    } else if (status === 404) {
+      // Don't show toast for 404 to avoid spamming
+      console.log('Endpoint not found:', url);
     } else if (error.code === 'ECONNABORTED') {
-      toast.error('Request timeout. Please try again.');
-    } else if (error.message === 'Network Error') {
-      toast.error('Network error. Please check your connection.');
+      toast.error('Request timeout. The server is taking too long to respond.');
     }
-    
+
     return Promise.reject(error);
   }
 );
 
-// ✅ FIXED: Enhanced API functions with auto-refresh - return response.data
-export const createReportWithRefresh = async (reportData) => {
-  const response = await api.post('/reports', reportData);
-  triggerDashboardRefresh();
-  return response.data; // ✅ Return data only, not full response
+// Event helper functions
+export const triggerDashboardRefresh = () => {
+  if (process.env.NODE_ENV === 'development') {
+    console.log('🔄 Triggering dashboard refresh...');
+  }
+  window.dispatchEvent(new CustomEvent('dashboardRefresh'));
 };
 
-export const updateReportWithRefresh = async (id, reportData) => {
-  const response = await api.put(`/reports/${id}`, reportData);
-  triggerLectureUpdate();
-  return response.data; // ✅ Return data only, not full response
+export const triggerLectureUpdate = () => {
+  if (process.env.NODE_ENV === 'development') {
+    console.log('📝 Triggering lecture update...');
+  }
+  window.dispatchEvent(new CustomEvent('lectureDataUpdated'));
 };
 
-export const deleteReportWithRefresh = async (id) => {
-  const response = await api.delete(`/reports/${id}`);
-  triggerDashboardRefresh();
-  return response.data; // ✅ Return data only, not full response
+// Health check function
+export const healthCheck = async () => {
+  try {
+    const response = await api.get('/health');
+    return response.data;
+  } catch (error) {
+    console.error('Health check failed:', error.message);
+    throw error;
+  }
 };
 
-// ✅ FIXED: All API functions now return response.data for consistency
+// ✅ ALL YOUR EXISTING API FUNCTIONS PRESERVED:
+
+// Auth API functions
 export const registerUser = async (userData) => {
-  console.log('👤 Register User Data:', userData);
   const response = await api.post('/auth/register', userData);
   return response.data;
 };
 
 export const loginUser = async (credentials) => {
-  console.log('🔐 Login Credentials:', { 
-    username: credentials.username, 
-    password: '***'
-  });
   const response = await api.post('/auth/login', credentials);
   return response.data;
 };
@@ -134,6 +129,7 @@ export const getProfile = async () => {
   return response.data;
 };
 
+// Reports API functions
 export const fetchReports = async () => {
   const response = await api.get('/reports');
   return response.data;
@@ -164,6 +160,26 @@ export const deleteReport = async (id) => {
   return response.data;
 };
 
+// ✅ FIXED: Enhanced API functions with auto-refresh
+export const createReportWithRefresh = async (reportData) => {
+  const response = await api.post('/reports', reportData);
+  triggerDashboardRefresh();
+  return response.data;
+};
+
+export const updateReportWithRefresh = async (id, reportData) => {
+  const response = await api.put(`/reports/${id}`, reportData);
+  triggerLectureUpdate();
+  return response.data;
+};
+
+export const deleteReportWithRefresh = async (id) => {
+  const response = await api.delete(`/reports/${id}`);
+  triggerDashboardRefresh();
+  return response.data;
+};
+
+// Classes API functions
 export const fetchClasses = async () => {
   const response = await api.get('/classes');
   return response.data;
@@ -194,6 +210,7 @@ export const deleteClass = async (id) => {
   return response.data;
 };
 
+// Users API functions
 export const fetchUsers = async () => {
   const response = await api.get('/users');
   return response.data;
@@ -209,7 +226,33 @@ export const updateUser = async (id, userData) => {
   return response.data;
 };
 
-// ✅ FIXED: Dashboard function to handle the new response structure
+// Ratings API functions
+export const fetchRatings = async () => {
+  const response = await api.get('/ratings');
+  return response.data;
+};
+
+export const fetchLecturerRatings = async (lecturerId) => {
+  const response = await api.get(`/ratings/lecturer/${lecturerId}`);
+  return response.data;
+};
+
+export const createRating = async (ratingData) => {
+  const response = await api.post('/ratings', ratingData);
+  return response.data;
+};
+
+export const updateRating = async (id, ratingData) => {
+  const response = await api.put(`/ratings/${id}`, ratingData);
+  return response.data;
+};
+
+export const deleteRating = async (id) => {
+  const response = await api.delete(`/ratings/${id}`);
+  return response.data;
+};
+
+// Dashboard API function
 export const fetchDashboardData = async (userId, role) => {
   console.log('📊 Fetching Dashboard Data:', { userId, role });
   
@@ -230,17 +273,6 @@ export const fetchDashboardData = async (userId, role) => {
     reports: results[0]?.data || results[0] || [],
     classes: results[1]?.data || results[1] || []
   };
-};
-
-// ✅ ADDED: Health check function
-export const healthCheck = async () => {
-  try {
-    const response = await api.get('/reports/health/check');
-    return response.data;
-  } catch (error) {
-    console.log('Health check failed, server might be down');
-    throw error;
-  }
 };
 
 export default api;

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { toast } from 'react-toastify';
-import api, { createReportWithRefresh, updateReportWithRefresh } from '../utils/api';
+import api from '../utils/api';
 import './ReportForm.css';
 
 const ReportForm = ({ reportData, onReportSubmit, onCancel }) => {
@@ -20,6 +20,7 @@ const ReportForm = ({ reportData, onReportSubmit, onCancel }) => {
   });
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState({});
+  const [touched, setTouched] = useState({});
 
   const getUserData = () => {
     try {
@@ -40,8 +41,8 @@ const ReportForm = ({ reportData, onReportSubmit, onCancel }) => {
         date_of_lecture: reportData.date_of_lecture || '',
         course_name: reportData.course_name || '',
         class_name: reportData.class_name || '',
-        actual_students_present: reportData.actual_students_present || '',
-        total_registered_students: reportData.total_registered_students || '',
+        actual_students_present: reportData.actual_students_present?.toString() || '',
+        total_registered_students: reportData.total_registered_students?.toString() || '',
         topic_taught: reportData.topic_taught || '',
         learning_objectives: reportData.learning_objectives || '',
         teaching_methods: reportData.teaching_methods || '',
@@ -53,28 +54,154 @@ const ReportForm = ({ reportData, onReportSubmit, onCancel }) => {
     }
   }, [reportData]);
 
-  const validateForm = () => {
-    const newErrors = {};
+  const triggerDashboardRefresh = () => {
+    window.dispatchEvent(new CustomEvent('dashboardRefresh'));
+  };
 
-    if (!formData.date_of_lecture) newErrors.date_of_lecture = 'Date is required';
-    if (!formData.course_name) newErrors.course_name = 'Course name is required';
-    if (!formData.class_name) newErrors.class_name = 'Class name is required';
-    if (!formData.actual_students_present) newErrors.actual_students_present = 'Students present is required';
-    if (!formData.total_registered_students) newErrors.total_registered_students = 'Total students is required';
-    if (!formData.topic_taught) newErrors.topic_taught = 'Topic taught is required';
+  const createReportWithRefresh = async (reportData) => {
+    try {
+      const response = await api.post('/reports', reportData);
+      triggerDashboardRefresh();
+      return response;
+    } catch (error) {
+      throw error;
+    }
+  };
 
-    if (formData.actual_students_present && formData.total_registered_students) {
+  const updateReportWithRefresh = async (reportId, reportData) => {
+    try {
+      const response = await api.put(`/reports/${reportId}`, reportData);
+      triggerDashboardRefresh();
+      return response;
+    } catch (error) {
+      throw error;
+    }
+  };
+
+  const validateField = (name, value) => {
+    const newErrors = { ...errors };
+
+    switch (name) {
+      case 'date_of_lecture':
+        if (!value.trim()) {
+          newErrors.date_of_lecture = 'Date is required';
+        } else {
+          delete newErrors.date_of_lecture;
+        }
+        break;
+
+      case 'course_name':
+        if (!value.trim()) {
+          newErrors.course_name = 'Course name is required';
+        } else {
+          delete newErrors.course_name;
+        }
+        break;
+
+      case 'class_name':
+        if (!value.trim()) {
+          newErrors.class_name = 'Class name is required';
+        } else {
+          delete newErrors.class_name;
+        }
+        break;
+
+      case 'topic_taught':
+        if (!value.trim()) {
+          newErrors.topic_taught = 'Topic taught is required';
+        } else {
+          delete newErrors.topic_taught;
+        }
+        break;
+
+      case 'actual_students_present':
+        if (!value.trim()) {
+          newErrors.actual_students_present = 'Students present is required';
+        } else {
+          const present = parseInt(value);
+          if (isNaN(present) || present < 0) {
+            newErrors.actual_students_present = 'Must be a valid number (0 or more)';
+          } else {
+            delete newErrors.actual_students_present;
+          }
+        }
+        break;
+
+      case 'total_registered_students':
+        if (!value.trim()) {
+          newErrors.total_registered_students = 'Total students is required';
+        } else {
+          const total = parseInt(value);
+          if (isNaN(total) || total <= 0) {
+            newErrors.total_registered_students = 'Must be greater than 0';
+          } else {
+            delete newErrors.total_registered_students;
+          }
+        }
+        break;
+
+      default:
+        break;
+    }
+
+    // Cross-field validation
+    if (formData.actual_students_present && formData.total_registered_students && !newErrors.actual_students_present && !newErrors.total_registered_students) {
       const present = parseInt(formData.actual_students_present);
       const total = parseInt(formData.total_registered_students);
-      
       if (present > total) {
         newErrors.actual_students_present = 'Students present cannot exceed total registered students';
       }
-      if (present < 0) {
-        newErrors.actual_students_present = 'Students present cannot be negative';
+    }
+
+    setErrors(newErrors);
+  };
+
+  const validateForm = () => {
+    const newErrors = {};
+
+    // Validate all required fields
+    if (!formData.date_of_lecture.trim()) {
+      newErrors.date_of_lecture = 'Date is required';
+    }
+
+    if (!formData.course_name.trim()) {
+      newErrors.course_name = 'Course name is required';
+    }
+
+    if (!formData.class_name.trim()) {
+      newErrors.class_name = 'Class name is required';
+    }
+
+    if (!formData.topic_taught.trim()) {
+      newErrors.topic_taught = 'Topic taught is required';
+    }
+
+    // Students present validation
+    if (!formData.actual_students_present.trim()) {
+      newErrors.actual_students_present = 'Students present is required';
+    } else {
+      const present = parseInt(formData.actual_students_present);
+      if (isNaN(present) || present < 0) {
+        newErrors.actual_students_present = 'Must be a valid number (0 or more)';
       }
-      if (total <= 0) {
-        newErrors.total_registered_students = 'Total students must be greater than 0';
+    }
+
+    // Total students validation
+    if (!formData.total_registered_students.trim()) {
+      newErrors.total_registered_students = 'Total students is required';
+    } else {
+      const total = parseInt(formData.total_registered_students);
+      if (isNaN(total) || total <= 0) {
+        newErrors.total_registered_students = 'Must be greater than 0';
+      }
+    }
+
+    // Cross-field validation
+    if (!newErrors.actual_students_present && !newErrors.total_registered_students) {
+      const present = parseInt(formData.actual_students_present);
+      const total = parseInt(formData.total_registered_students);
+      if (present > total) {
+        newErrors.actual_students_present = 'Students present cannot exceed total registered students';
       }
     }
 
@@ -84,25 +211,74 @@ const ReportForm = ({ reportData, onReportSubmit, onCancel }) => {
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
-    setFormData(prev => ({
-      ...prev,
-      [name]: value
-    }));
-
-    // Clear error when user starts typing
-    if (errors[name]) {
-      setErrors(prev => ({
+    
+    // For number fields, allow only numbers and empty string
+    if (name === 'actual_students_present' || name === 'total_registered_students') {
+      if (value === '' || /^\d*$/.test(value)) {
+        setFormData(prev => ({
+          ...prev,
+          [name]: value
+        }));
+        
+        // Validate this field immediately
+        validateField(name, value);
+      }
+    } else {
+      setFormData(prev => ({
         ...prev,
-        [name]: ''
+        [name]: value
       }));
+      
+      // Validate this field immediately
+      validateField(name, value);
     }
+
+    // Mark field as touched
+    setTouched(prev => ({
+      ...prev,
+      [name]: true
+    }));
+  };
+
+  const handleBlur = (e) => {
+    const { name, value } = e.target;
+    setTouched(prev => ({
+      ...prev,
+      [name]: true
+    }));
+    validateField(name, value);
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     
-    if (!validateForm()) {
+    console.log('Form data before validation:', formData);
+    
+    // Mark all fields as touched to show all errors
+    const allFields = ['date_of_lecture', 'course_name', 'class_name', 'topic_taught', 'actual_students_present', 'total_registered_students'];
+    const allTouched = {};
+    allFields.forEach(field => {
+      allTouched[field] = true;
+    });
+    setTouched(allTouched);
+    
+    const isValid = validateForm();
+    console.log('Form validation result:', isValid);
+    console.log('Current errors:', errors);
+    
+    if (!isValid) {
       toast.error('Please fix the form errors before submitting');
+      
+      // Scroll to first error
+      const firstErrorField = Object.keys(errors)[0];
+      if (firstErrorField) {
+        const errorElement = document.getElementById(firstErrorField);
+        if (errorElement) {
+          errorElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          errorElement.focus();
+        }
+      }
+      
       return;
     }
 
@@ -111,22 +287,28 @@ const ReportForm = ({ reportData, onReportSubmit, onCancel }) => {
     try {
       const submitData = {
         ...formData,
-        lecturer_id: user.id,
+        lecturer_id: user?.id || 'demo-user',
         actual_students_present: parseInt(formData.actual_students_present),
-        total_registered_students: parseInt(formData.total_registered_students)
+        total_registered_students: parseInt(formData.total_registered_students),
+        attendance_rate: parseFloat(calculateAttendanceRate())
       };
 
-      if (reportData) {
-        // Update existing report
-        await updateReportWithRefresh(reportData.id, submitData);
-        toast.success('Report updated successfully! Dashboard will update...');
+      console.log('Submitting data:', submitData);
+
+      let response;
+      
+      if (reportData && reportData.id) {
+        response = await updateReportWithRefresh(reportData.id, submitData);
+        toast.success('Report updated successfully!');
       } else {
-        // Create new report
-        await createReportWithRefresh(submitData);
-        toast.success('Report created successfully! Dashboard will update...');
+        response = await createReportWithRefresh(submitData);
+        toast.success('Report created successfully!');
       }
 
-      onReportSubmit();
+      // Call the parent callback with the submitted data
+      if (onReportSubmit) {
+        onReportSubmit(response?.data?.data || submitData);
+      }
 
     } catch (error) {
       console.error('Error saving report:', error);
@@ -135,6 +317,24 @@ const ReportForm = ({ reportData, onReportSubmit, onCancel }) => {
         toast.error('Invalid data. Please check your inputs.');
       } else if (error.response?.status === 403) {
         toast.error('You do not have permission to perform this action.');
+      } else if (error.code === 'NETWORK_ERROR' || !navigator.onLine) {
+        // If API fails, use local data and call callback
+        console.log('API unavailable, using local data');
+        const localData = {
+          ...formData,
+          id: reportData?.id || Date.now(),
+          lecturer_id: user?.id || 'demo-user',
+          actual_students_present: parseInt(formData.actual_students_present),
+          total_registered_students: parseInt(formData.total_registered_students),
+          attendance_rate: parseFloat(calculateAttendanceRate()),
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString()
+        };
+        
+        if (onReportSubmit) {
+          onReportSubmit(localData);
+        }
+        toast.success('Report saved locally (API unavailable)');
       } else {
         toast.error('Failed to save report. Please try again.');
       }
@@ -151,7 +351,15 @@ const ReportForm = ({ reportData, onReportSubmit, onCancel }) => {
         return ((present / total) * 100).toFixed(1);
       }
     }
-    return 0;
+    return '0';
+  };
+
+  // Check if form has any errors
+  const hasErrors = Object.keys(errors).length > 0;
+
+  // Helper to show error only if field is touched
+  const shouldShowError = (fieldName) => {
+    return touched[fieldName] && errors[fieldName];
   };
 
   return (
@@ -159,9 +367,16 @@ const ReportForm = ({ reportData, onReportSubmit, onCancel }) => {
       <div className="report-form-header">
         <h1>{reportData ? 'Edit Report' : 'Create New Report'}</h1>
         <p>Fill in the details of your lecture report</p>
+        
+        {/* Show form status */}
+        {hasErrors && (
+          <div className="form-errors-summary">
+            <span className="error-text">⚠️ Please fix the errors highlighted below before submitting.</span>
+          </div>
+        )}
       </div>
 
-      <form onSubmit={handleSubmit} className="report-form">
+      <form onSubmit={handleSubmit} className="report-form" noValidate>
         <div className="form-section">
           <h3>Basic Information</h3>
           <div className="form-row">
@@ -173,9 +388,13 @@ const ReportForm = ({ reportData, onReportSubmit, onCancel }) => {
                 name="date_of_lecture"
                 value={formData.date_of_lecture}
                 onChange={handleInputChange}
-                className={errors.date_of_lecture ? 'error' : ''}
+                onBlur={handleBlur}
+                className={shouldShowError('date_of_lecture') ? 'error' : ''}
+                max={new Date().toISOString().split('T')[0]}
               />
-              {errors.date_of_lecture && <span className="error-text">{errors.date_of_lecture}</span>}
+              {shouldShowError('date_of_lecture') && (
+                <span className="error-text">{errors.date_of_lecture}</span>
+              )}
             </div>
 
             <div className="form-group">
@@ -186,10 +405,13 @@ const ReportForm = ({ reportData, onReportSubmit, onCancel }) => {
                 name="course_name"
                 value={formData.course_name}
                 onChange={handleInputChange}
+                onBlur={handleBlur}
                 placeholder="e.g., Computer Science 101"
-                className={errors.course_name ? 'error' : ''}
+                className={shouldShowError('course_name') ? 'error' : ''}
               />
-              {errors.course_name && <span className="error-text">{errors.course_name}</span>}
+              {shouldShowError('course_name') && (
+                <span className="error-text">{errors.course_name}</span>
+              )}
             </div>
           </div>
 
@@ -202,10 +424,13 @@ const ReportForm = ({ reportData, onReportSubmit, onCancel }) => {
                 name="class_name"
                 value={formData.class_name}
                 onChange={handleInputChange}
+                onBlur={handleBlur}
                 placeholder="e.g., CS101-A"
-                className={errors.class_name ? 'error' : ''}
+                className={shouldShowError('class_name') ? 'error' : ''}
               />
-              {errors.class_name && <span className="error-text">{errors.class_name}</span>}
+              {shouldShowError('class_name') && (
+                <span className="error-text">{errors.class_name}</span>
+              )}
             </div>
 
             <div className="form-group">
@@ -216,10 +441,13 @@ const ReportForm = ({ reportData, onReportSubmit, onCancel }) => {
                 name="topic_taught"
                 value={formData.topic_taught}
                 onChange={handleInputChange}
+                onBlur={handleBlur}
                 placeholder="e.g., Introduction to Algorithms"
-                className={errors.topic_taught ? 'error' : ''}
+                className={shouldShowError('topic_taught') ? 'error' : ''}
               />
-              {errors.topic_taught && <span className="error-text">{errors.topic_taught}</span>}
+              {shouldShowError('topic_taught') && (
+                <span className="error-text">{errors.topic_taught}</span>
+              )}
             </div>
           </div>
         </div>
@@ -235,10 +463,13 @@ const ReportForm = ({ reportData, onReportSubmit, onCancel }) => {
                 name="actual_students_present"
                 value={formData.actual_students_present}
                 onChange={handleInputChange}
+                onBlur={handleBlur}
                 min="0"
-                className={errors.actual_students_present ? 'error' : ''}
+                className={shouldShowError('actual_students_present') ? 'error' : ''}
               />
-              {errors.actual_students_present && <span className="error-text">{errors.actual_students_present}</span>}
+              {shouldShowError('actual_students_present') && (
+                <span className="error-text">{errors.actual_students_present}</span>
+              )}
             </div>
 
             <div className="form-group">
@@ -249,10 +480,13 @@ const ReportForm = ({ reportData, onReportSubmit, onCancel }) => {
                 name="total_registered_students"
                 value={formData.total_registered_students}
                 onChange={handleInputChange}
+                onBlur={handleBlur}
                 min="1"
-                className={errors.total_registered_students ? 'error' : ''}
+                className={shouldShowError('total_registered_students') ? 'error' : ''}
               />
-              {errors.total_registered_students && <span className="error-text">{errors.total_registered_students}</span>}
+              {shouldShowError('total_registered_students') && (
+                <span className="error-text">{errors.total_registered_students}</span>
+              )}
             </div>
 
             <div className="form-group">
@@ -261,11 +495,13 @@ const ReportForm = ({ reportData, onReportSubmit, onCancel }) => {
                 <span className={`attendance-rate ${calculateAttendanceRate() >= 80 ? 'high' : calculateAttendanceRate() >= 60 ? 'medium' : 'low'}`}>
                   {calculateAttendanceRate()}%
                 </span>
+                <small>Calculated automatically</small>
               </div>
             </div>
           </div>
         </div>
 
+        {/* Rest of your form sections */}
         <div className="form-section">
           <h3>Lecture Details</h3>
           

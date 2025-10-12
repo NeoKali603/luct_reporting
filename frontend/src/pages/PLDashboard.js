@@ -89,7 +89,7 @@ const PLDashboard = () => {
 
         <Link to="/pl/reports" className="feature-card-link">
           <div className="feature-card">
-            <div className="feature-icon">📊</div>
+            <div className="feature-icon"></div>
             <h3 className="feature-title">Reports</h3>
             <p className="feature-description">
               View reports from PRLs and monitor program performance
@@ -99,7 +99,7 @@ const PLDashboard = () => {
 
         <Link to="/pl/monitoring" className="feature-card-link">
           <div className="feature-card">
-            <div className="feature-icon">👁️</div>
+            <div className="feature-icon"></div>
             <h3 className="feature-title">Monitoring</h3>
             <p className="feature-description">
               Monitor overall program performance and attendance
@@ -109,7 +109,7 @@ const PLDashboard = () => {
 
         <Link to="/pl/classes" className="feature-card-link">
           <div className="feature-card">
-            <div className="feature-icon">🏫</div>
+            <div className="feature-icon"></div>
             <h3 className="feature-title">Classes</h3>
             <p className="feature-description">
               Manage all classes and scheduling within your program
@@ -119,7 +119,7 @@ const PLDashboard = () => {
 
         <Link to="/pl/lectures" className="feature-card-link">
           <div className="feature-card">
-            <div className="feature-icon">👨‍🏫</div>
+            <div className="feature-icon"></div>
             <h3 className="feature-title">Lectures</h3>
             <p className="feature-description">
               Manage lecturer assignments and teaching schedules
