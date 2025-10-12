@@ -4,7 +4,7 @@ import { toast } from 'react-toastify';
 // Dynamic API base URL using Vite environment variables
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 
   (process.env.NODE_ENV === 'production' 
-    ? 'https://luct-reporting-backend.onrender.com/api'  // Your Render backend URL
+    ? 'https://luct-reporting-7.onrender.com/api'  // Your Render backend URL
     : 'http://localhost:5000/api'); // Fallback for development
 
 console.log('🌐 API Configuration:', {
