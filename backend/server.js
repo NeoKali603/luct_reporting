@@ -6,32 +6,37 @@ const sequelize = require('./config/db');
 
 const app = express();
 
-// ✅ ENHANCED CORS Configuration
+/**
+ * ENHANCED CORS Configuration
+ * Handles cross-origin requests for both development and production
+ */
 app.use(cors({
   origin: function (origin, callback) {
+    // List of allowed origins for production
     const allowedOrigins = [
-      'http://localhost:3000', 
-      'http://localhost:3001',
-      'http://localhost:5173', // Vite default
-      'https://luct-reporting.vercel.app', // Your Vercel frontend
-      'https://luct-reporting-backend.onrender.com' // Your Render backend (for frontend calls)
+      'http://localhost:3000',           // Create React App default
+      'http://localhost:3001',           // Alternative React port
+      'http://localhost:5173',           // Vite default development server
+      'https://luct-reporting.vercel.app', // Production frontend on Vercel
+      'https://luct-reporting-backend.onrender.com' // Backend itself (for API calls)
     ];
     
-    // Allow requests with no origin (like mobile apps, curl requests, or server-to-server)
+    // Allow requests with no origin (mobile apps, curl, server-to-server, Postman)
     if (!origin) return callback(null, true);
     
-    // In development, allow all localhost origins
+    // Development: Allow all localhost origins for flexibility
     if (process.env.NODE_ENV === 'development') {
       if (origin.includes('localhost') || origin.includes('127.0.0.1')) {
         return callback(null, true);
       }
     }
     
+    // Production: Strict origin checking
     if (allowedOrigins.includes(origin)) {
       return callback(null, true);
     } else {
       console.log('🚫 Blocked by CORS:', origin);
-      // In development, be more permissive
+      // Development: Be more permissive for testing
       if (process.env.NODE_ENV === 'development') {
         console.log('⚠️  Allowing in development mode');
         return callback(null, true);
@@ -39,9 +44,9 @@ app.use(cors({
       return callback(new Error('Not allowed by CORS'), false);
     }
   },
-  credentials: true,
-  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
-  allowedHeaders: [
+  credentials: true,                      // Allow cookies and authentication headers
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'], // Allowed HTTP methods
+  allowedHeaders: [                       // Allowed request headers
     'Content-Type', 
     'Authorization', 
     'X-Requested-With',
@@ -50,36 +55,56 @@ app.use(cors({
     'Access-Control-Request-Method',
     'Access-Control-Request-Headers'
   ],
-  exposedHeaders: [
+  exposedHeaders: [                       // Headers exposed to the client
     'Content-Range',
     'X-Content-Range'
   ],
-  maxAge: 86400 // 24 hours
+  maxAge: 86400                          // Cache preflight requests for 24 hours
 }));
 
-// Handle preflight requests globally
+/**
+ * Handle preflight requests globally
+ * OPTIONS requests are sent by browsers before actual requests for CORS
+ */
 app.options('*', cors());
 
-app.use(express.json({ limit: '10mb' }));
+// Middleware for parsing JSON and URL-encoded data
+app.use(express.json({ limit: '10mb' }));    // Increased limit for file uploads
 app.use(express.urlencoded({ extended: true }));
 
-// Database connection with better error handling
+/**
+ * Database connection with comprehensive error handling
+ * This initializes the database connection and syncs models
+ */
 console.log('🔄 Initializing database connection...');
 sequelize.authenticate()
   .then(() => {
     console.log('✅ PostgreSQL connected successfully');
-    // Don't force sync in production to avoid data loss
-    return sequelize.sync({ alter: process.env.NODE_ENV === 'development' });
+    /**
+     * Sync database models with the database
+     * alter: true in development - safely alters tables to match models
+     * alter: false in production - prevents accidental data loss
+     */
+    return sequelize.sync({ 
+      alter: process.env.NODE_ENV === 'development',
+      force: false // NEVER use force: true in production (drops all tables!)
+    });
   })
   .then(() => console.log('✅ Database synced successfully'))
   .catch(err => {
     console.error('❌ Database connection failed:', err.message);
+    // Environment-specific troubleshooting guidance
     if (process.env.NODE_ENV === 'production') {
       console.log('💡 Render Tip: Check DATABASE_URL in environment variables');
+      console.log('💡 Ensure database is properly provisioned and accessible');
+    } else {
+      console.log('💡 Development Tip: Verify PostgreSQL is running and credentials are correct');
     }
   });
 
-// Debug route files
+/**
+ * Debug route files - ensures all route files are properly loaded
+ */
 console.log('\n=== Route Files Check ===');
 const routesDir = path.join(__dirname, 'routes');
 if (fs.existsSync(routesDir)) {
@@ -91,7 +116,12 @@ if (fs.existsSync(routesDir)) {
 }
 console.log('=========================\n');
 
-// Load routes with error handling
+/**
+ * Dynamic route loader with error handling
+ * @param {string} routePath - Path to the route file
+ * @param {string} routeName - API endpoint name
+ * @returns {boolean} - Success status
+ */
 const loadRoute = (routePath, routeName) => {
   try {
     const fullPath = path.join(__dirname, 'routes', routePath);
@@ -110,14 +140,17 @@ const loadRoute = (routePath, routeName) => {
   }
 };
 
-// Load routes
-loadRoute('authRoutes.js', 'auth');
-loadRoute('classRoutes.js', 'classes');
-loadRoute('reportRoutes.js', 'reports');
-loadRoute('userRoutes.js', 'users');
-loadRoute('ratingsRoutes.js', 'ratings'); // Added ratings routes
+// Load all API routes
+loadRoute('authRoutes.js', 'auth');        // Authentication routes (login, register)
+loadRoute('classRoutes.js', 'classes');    // Class management routes
+loadRoute('reportRoutes.js', 'reports');   // Report creation and management
+loadRoute('userRoutes.js', 'users');       // User management routes
+loadRoute('ratingsRoutes.js', 'ratings');  // Rating system routes
 
-// Enhanced Health check route
+/**
+ * Enhanced Health check route
+ * Provides comprehensive system status information
+ */
 app.get('/api/health', async (req, res) => {
   try {
     await sequelize.authenticate();
@@ -146,7 +179,10 @@ app.get('/api/health', async (req, res) => {
   }
 });
 
-// Enhanced Database test endpoint
+/**
+ * Database test endpoint
+ * Verifies database connectivity and provides database information
+ */
 app.get('/api/test-db', async (req, res) => {
   try {
     await sequelize.authenticate();
@@ -169,7 +205,10 @@ app.get('/api/test-db', async (req, res) => {
   }
 });
 
-// CORS test endpoint
+/**
+ * CORS test endpoint
+ * Useful for debugging CORS issues during development
+ */
 app.get('/api/cors-test', (req, res) => {
   res.json({
     success: true,
@@ -180,20 +219,27 @@ app.get('/api/cors-test', (req, res) => {
   });
 });
 
-// Serve static files from frontend build
+/**
+ * Production static file serving
+ * Serves the built React frontend in production environment
+ */
 if (process.env.NODE_ENV === 'production') {
   app.use(express.static(path.join(__dirname, '../frontend/dist')));
   
+  // Catch-all handler: send React app for any unmatched routes
   app.get('*', (req, res) => {
     res.sendFile(path.join(__dirname, '../frontend/dist', 'index.html'));
   });
 }
 
-// Enhanced error handling middleware
+/**
+ * Global error handling middleware
+ * Catches all unhandled errors and returns consistent error responses
+ */
 app.use((error, req, res, next) => {
   console.error('🚨 Unhandled error:', error);
   
-  // Handle CORS errors specifically
+  // Handle CORS errors specifically with detailed information
   if (error.message.includes('CORS')) {
     return res.status(403).json({
       success: false,
@@ -207,6 +253,7 @@ app.use((error, req, res, next) => {
     });
   }
   
+  // Generic error response
   res.status(500).json({
     success: false,
     message: 'Internal server error',
@@ -215,7 +262,10 @@ app.use((error, req, res, next) => {
   });
 });
 
-// 404 handler for API routes
+/**
+ * 404 handler for API routes
+ * Returns consistent 404 responses for unmatched API endpoints
+ */
 app.use('/api/*', (req, res) => {
   res.status(404).json({
     success: false,
@@ -224,6 +274,9 @@ app.use('/api/*', (req, res) => {
   });
 });
 
+/**
+ * Server startup configuration
+ */
 const PORT = process.env.PORT || 5000;
 
 app.listen(PORT, '0.0.0.0', () => {
