@@ -1,18 +1,44 @@
 import axios from 'axios';
 import { toast } from 'react-toastify';
 
-// Dynamic API base URL using Vite environment variables
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 
-  (process.env.NODE_ENV === 'production' 
-    ? 'https://luct-reporting-7.onrender.com/api'  // Your Render backend URL
-    : 'http://localhost:5000/api'); // Fallback for development
+// Robust API base URL configuration with proper Vite environment variable handling
+const getApiBaseUrl = () => {
+  // Primary: Vite environment variables (for client-side)
+  if (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_BASE_URL) {
+    return import.meta.env.VITE_API_BASE_URL;
+  }
+  
+  // Secondary: Direct Vite env access (most common case)
+  if (import.meta.env?.VITE_API_BASE_URL) {
+    return import.meta.env.VITE_API_BASE_URL;
+  }
+  
+  // Fallback: Hostname-based detection
+  if (typeof window !== 'undefined') {
+    const hostname = window.location.hostname;
+    
+    // Production environment (Vercel deployment)
+    if (hostname.includes('vercel.app')) {
+      return 'https://luct-reporting-7.onrender.com/api';
+    }
+    
+    // Local development
+    if (hostname === 'localhost' || hostname === '127.0.0.1') {
+      return 'http://localhost:5000/api';
+    }
+  }
+  
+  // Final fallback - always safe
+  return 'https://luct-reporting-7.onrender.com/api';
+};
+
+const API_BASE_URL = getApiBaseUrl();
 
 console.log('🌐 API Configuration:', {
   baseURL: API_BASE_URL,
-  environment: process.env.NODE_ENV,
-  nodeEnv: process.env.NODE_ENV,
-  viteEnv: import.meta.env.MODE,
-  viteApiUrl: import.meta.env.VITE_API_BASE_URL
+  hostname: typeof window !== 'undefined' ? window.location.hostname : 'server',
+  hasViteEnv: !!(import.meta.env?.VITE_API_BASE_URL),
+  environment: import.meta.env?.MODE || 'unknown'
 });
 
 const api = axios.create({
@@ -32,7 +58,7 @@ api.interceptors.request.use(
       config.headers.Authorization = `Bearer ${token}`;
     }
     
-    if (process.env.NODE_ENV === 'development') {
+    if (import.meta.env?.MODE === 'development') {
       console.log(`🚀 API ${config.method?.toUpperCase()} to:`, config.url);
     }
     
@@ -47,7 +73,7 @@ api.interceptors.request.use(
 // Response interceptor with better error handling
 api.interceptors.response.use(
   (response) => {
-    if (process.env.NODE_ENV === 'development') {
+    if (import.meta.env?.MODE === 'development') {
       console.log(`✅ ${response.config.method?.toUpperCase()} Success:`, response.status, response.config.url);
     }
     return response;
@@ -87,14 +113,14 @@ api.interceptors.response.use(
 
 // Event helper functions
 export const triggerDashboardRefresh = () => {
-  if (process.env.NODE_ENV === 'development') {
+  if (import.meta.env?.MODE === 'development') {
     console.log('🔄 Triggering dashboard refresh...');
   }
   window.dispatchEvent(new CustomEvent('dashboardRefresh'));
 };
 
 export const triggerLectureUpdate = () => {
-  if (process.env.NODE_ENV === 'development') {
+  if (import.meta.env?.MODE === 'development') {
     console.log('📝 Triggering lecture update...');
   }
   window.dispatchEvent(new CustomEvent('lectureDataUpdated'));
